@@ -1,0 +1,33 @@
+# ─── Secrets (never bake into image layers) ──────────────────────────────────
+.env
+.env.*
+!.env.example
+!.env.production.example
+
+# ─── Dependencies & build artefacts ──────────────────────────────────────────
+node_modules
+coverage
+dist
+
+# ─── Local runtime data ──────────────────────────────────────────────────────
+logs
+uploads
+dump.rdb
+*.log
+
+# ─── VCS & tooling ───────────────────────────────────────────────────────────
+.git
+.gitignore
+.github
+.vscode
+.idea
+
+# ─── Tests & dev-only files ──────────────────────────────────────────────────
+tests
+start-dev.ps1
+*.md
+!prisma/**/*.md
+
+# ─── OS noise ────────────────────────────────────────────────────────────────
+.DS_Store
+Thumbs.db

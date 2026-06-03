@@ -1,0 +1,83 @@
+# ══════════════════════════════════════════════════════════════════════════════
+#  BondhonApp — PRODUCTION compose
+#  Usage:
+#    cp .env.production.example .env.production   # then fill in real secrets
+#    docker compose --env-file .env.production -f docker-compose.prod.yml up -d --build
+#
+#  Notes:
+#  • Postgres & Redis are NOT published to the host — they're only reachable on
+#    the internal `matrimony` network by the app. Only the API port is exposed.
+#  • The app waits for postgres & redis to be HEALTHY before starting, then runs
+#    `prisma migrate deploy` (via docker-entrypoint.sh) before serving traffic.
+# ══════════════════════════════════════════════════════════════════════════════
+
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: matrimony-api:latest
+    env_file: .env.production
+    ports:
+      - '5000:5000'
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - matrimony
+    volumes:
+      # Persist rotating log files outside the container (optional — logs also
+      # go to stdout, so `docker compose logs` works without this).
+      - matrimony_app_logs:/app/logs
+    healthcheck:
+      test: ['CMD', 'node', '-e', "require('http').get('http://127.0.0.1:5000/health',r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 40s
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    restart: unless-stopped
+    networks:
+      - matrimony
+    volumes:
+      - matrimony_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  redis:
+    image: redis:7-alpine
+    # Password-protected + AOF persistence. ${REDIS_PASSWORD} comes from .env.production.
+    command: ['redis-server', '--appendonly', 'yes', '--requirepass', '${REDIS_PASSWORD}']
+    restart: unless-stopped
+    networks:
+      - matrimony
+    volumes:
+      - matrimony_redis_data:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', '-a', '${REDIS_PASSWORD}', 'ping']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+networks:
+  matrimony:
+    driver: bridge
+
+volumes:
+  matrimony_postgres_data:
+  matrimony_redis_data:
+  matrimony_app_logs:

@@ -1,0 +1,21 @@
+node_modules/
+dist/
+coverage/
+logs/
+*.log
+
+.env
+.env.local
+.env.*.local
+.env.production
+# Keep the templates tracked
+!.env.example
+!.env.production.example
+
+# NOTE: prisma/migrations/ is intentionally TRACKED — production deploys run
+# `prisma migrate deploy`, which needs the committed migration history.
+
+uploads/
+
+.DS_Store
+Thumbs.db

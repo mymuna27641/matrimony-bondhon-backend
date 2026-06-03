@@ -1,0 +1,887 @@
+// ─── BondhonApp Prisma Schema ─────────────────────────────────────────────────
+// PostgreSQL · Multi-tenant matrimonial SaaS · Bangladesh
+// ─────────────────────────────────────────────────────────────────────────────
+
+generator client {
+  provider      = "prisma-client-js"
+  // "native" → local dev (Windows/macOS); the musl target → the alpine
+  // production image. Without the musl binary the query engine fails to load
+  // inside the container.
+  binaryTargets = ["native", "linux-musl-openssl-3.0.x"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Enums
+// ─────────────────────────────────────────────────────────────────────────────
+
+enum Role {
+  SUPER_ADMIN
+  AGENT
+  USER
+}
+
+enum Gender {
+  MALE
+  FEMALE
+}
+
+enum Religion {
+  ISLAM
+  HINDUISM
+  BUDDHISM
+  CHRISTIANITY
+  OTHER
+}
+
+enum MaritalStatus {
+  NEVER_MARRIED
+  DIVORCED
+  WIDOWED
+}
+
+enum Complexion {
+  FAIR
+  WHEATISH
+  DARK
+}
+
+enum FamilyType {
+  JOINT
+  NUCLEAR
+}
+
+enum FamilyFinancialStatus {
+  LOWER_MIDDLE
+  MIDDLE
+  UPPER_MIDDLE
+  AFFLUENT
+}
+
+enum EducationLevel {
+  BELOW_SSC
+  SSC
+  HSC
+  DIPLOMA
+  BACHELOR
+  MASTERS
+  PHD
+  MADRASA
+  OTHER
+}
+
+enum ProfileStatus {
+  ACTIVE
+  HIDDEN
+  PENDING_REVIEW
+  DEACTIVATED
+  PROPOSAL_FIXED
+}
+
+enum PhotoVisibility {
+  PUBLIC
+  MEMBERS_ONLY
+  CONNECTIONS_ONLY
+  HIDDEN
+}
+
+enum OtpPurpose {
+  REGISTRATION
+  LOGIN
+  PASSWORD_RESET
+  EMAIL_CHANGE
+}
+
+enum SubscriptionPlanName {
+  FREE
+  SILVER
+  GOLD
+  PLATINUM
+  ANNUAL
+}
+
+enum PaymentMethod {
+  BKASH
+  NAGAD
+  ROCKET
+  VISA
+  MASTERCARD
+  ADMIN_GRANT
+}
+
+enum PaymentStatus {
+  PENDING
+  SUCCESS
+  FAILED
+  REFUNDED
+}
+
+enum InterestStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+  EXPIRED
+}
+
+enum NidStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum StoryStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum ReportReason {
+  FAKE_PROFILE
+  HARASSMENT
+  INAPPROPRIATE_PHOTO
+  SPAM
+}
+
+enum ReportStatus {
+  PENDING
+  REVIEWED
+  ACTION_TAKEN
+  DISMISSED
+}
+
+enum AdminAction {
+  NONE
+  WARNED
+  SUSPENDED
+  BANNED
+}
+
+enum CommissionStatus {
+  PENDING
+  APPROVED
+  PAID
+}
+
+enum PayoutStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  PAID
+}
+
+enum NotificationType {
+  NEW_INTEREST
+  INTEREST_ACCEPTED
+  INTEREST_DECLINED
+  NEW_MESSAGE
+  PROFILE_VIEW
+  SUBSCRIPTION_EXPIRING
+  NID_VERIFICATION
+  SUGGESTED_MATCH
+  PAYOUT_PROCESSED
+  ACCOUNT_ACTION
+}
+
+enum FamilySide {
+  PATERNAL
+  MATERNAL
+}
+
+enum FamilyRelation {
+  GRANDFATHER
+  GRANDMOTHER
+  UNCLE
+  UNCLE_WIFE
+  AUNT
+}
+
+enum PayoutMethod {
+  BKASH
+  BANK_TRANSFER
+}
+
+enum LocationType {
+  DIVISION
+  DISTRICT
+  UPAZILA
+  UNION
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Core Auth Tables
+// ─────────────────────────────────────────────────────────────────────────────
+
+model User {
+  id           String   @id @default(uuid())
+  phone        String?  @unique
+  email        String?  @unique
+  passwordHash String   @map("password_hash")
+  role         Role     @default(USER)
+  isActive     Boolean  @default(true) @map("is_active")
+  isVerified   Boolean  @default(false) @map("is_verified")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  profile        UserProfile?
+  agent          Agent?        @relation("AgentUser")
+  referredByAgent Agent?       @relation("AgentReferrals", fields: [referredByAgentId], references: [id])
+  referredByAgentId String?    @map("referred_by_agent_id")
+
+  refreshTokens    RefreshToken[]
+  otps             Otp[]
+  notifications    Notification[]
+  sentInterests    Interest[]     @relation("InterestSender")
+  receivedInterests Interest[]   @relation("InterestReceiver")
+  shortlists       Shortlist[]   @relation("ShortlistOwner")
+  shortlistedBy    Shortlist[]   @relation("ShortlistTarget")
+  payments         Payment[]
+  subscriptions    Subscription[]
+  nidVerification  NidVerification?
+  successStoriesAsUser1 SuccessStory[] @relation("StoryUser1")
+  successStoriesAsUser2 SuccessStory[] @relation("StoryUser2")
+  reportsFiled     Report[]       @relation("ReportFiler")
+  reportsReceived  Report[]       @relation("ReportTarget")
+  blocks           Block[]        @relation("Blocker")
+  blockedBy        Block[]        @relation("Blocked")
+  profileViews     ProfileView[]  @relation("Viewer")
+  profileViewedBy  ProfileView[]  @relation("Viewed")
+  savedSearches    SavedSearch[]
+  auditLogs        AuditLog[]     @relation("AuditAdmin")
+  sentMessages     Message[]
+  connections1     Connection[]   @relation("ConnUser1")
+  connections2     Connection[]   @relation("ConnUser2")
+
+  @@map("users")
+}
+
+model RefreshToken {
+  id          String   @id @default(uuid())
+  userId      String   @map("user_id")
+  tokenHash   String   @map("token_hash")
+  deviceInfo  Json?    @map("device_info")
+  isRevoked   Boolean  @default(false) @map("is_revoked")
+  expiresAt   DateTime @map("expires_at")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("refresh_tokens")
+}
+
+model Otp {
+  id        String     @id @default(uuid())
+  userId    String?    @map("user_id")
+  email     String?
+  phone     String?
+  otpHash   String     @map("otp_hash")
+  purpose   OtpPurpose
+  attempts  Int        @default(0)
+  isUsed    Boolean    @default(false) @map("is_used")
+  expiresAt DateTime   @map("expires_at")
+  createdAt DateTime   @default(now()) @map("created_at")
+
+  user User? @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([email])
+  @@index([userId])
+  @@map("otps")
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// User Profile
+// ─────────────────────────────────────────────────────────────────────────────
+
+model UserProfile {
+  id          String        @id @default(uuid())
+  userId      String        @unique @map("user_id")
+  fullName    String        @map("full_name")
+  dateOfBirth DateTime      @map("date_of_birth")
+  gender      Gender
+  heightFeet  Int           @map("height_feet")
+  heightInches Int          @map("height_inches")
+  complexion  Complexion
+  weightKg    Decimal       @map("weight_kg")
+  bloodGroup  String?       @map("blood_group")
+  maritalStatus MaritalStatus @map("marital_status")
+  numberOfChildren Int      @default(0) @map("number_of_children")
+  disabilityInfo  String?   @map("disability_info")
+
+  religion    Religion
+
+  // Location
+  currentCountry    String?  @map("current_country")
+  currentCity       String?  @map("current_city")
+  permanentDivision String?  @map("permanent_division")
+  permanentDistrict String?  @map("permanent_district")
+  permanentUpazila  String?  @map("permanent_upazila")
+
+  // Biography
+  aboutMe              String?  @map("about_me") @db.VarChar(500)
+  partnerExpectations  String?  @map("partner_expectations") @db.VarChar(300)
+
+  // Status
+  profileStatus           ProfileStatus @default(ACTIVE) @map("profile_status")
+  isManagedByGuardian     Boolean       @default(false) @map("is_managed_by_guardian")
+  profileCompletionPct    Int           @default(0) @map("profile_completion_pct")
+  lastActiveAt            DateTime?     @map("last_active_at")
+
+  // Verification badges
+  phoneVerified   Boolean @default(false) @map("phone_verified")
+  nidVerified     Boolean @default(false) @map("nid_verified")
+  premiumBadge    Boolean @default(false) @map("premium_badge")
+  successBadge    Boolean @default(false) @map("success_badge")
+
+  // Privacy
+  showFullName    Boolean @default(true) @map("show_full_name")
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  user              User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  religiousDetails  ReligiousDetail?
+  educationCareer   EducationCareer?
+  familyBackground  FamilyBackground?
+  familyMembers     FamilyMember[]
+  partnerPreference PartnerPreference?
+  photos            UserPhoto[]
+  guardian          GuardianInfo?
+
+  @@index([religion])
+  @@index([profileStatus])
+  @@index([gender])
+  @@index([lastActiveAt])
+  @@map("user_profiles")
+}
+
+model ReligiousDetail {
+  id        String   @id @default(uuid())
+  profileId String   @unique @map("profile_id")
+  religion  Religion
+  // Religion-specific fields stored as JSONB for flexibility
+  // Islam: mazhab, prayerHabit, purdahHijab, beard, religiousPracticeLevel, sectTolerance, tablighAssociation
+  // Hinduism: casteVarna, gotra, kuldeviIshtaDeva, pujaPractice, kundliAvailable, kundliMatchingRequired, vegetarian, religiousPracticeLevel
+  // Buddhism: buddhistSchool, ethnicCommunity, templeAttendance, fivePrecepts, vegetarian, religiousPracticeLevel
+  // Christianity: churchDenomination, churchAttendance, bibleReadingHabit, baptized, religiousPracticeLevel, sameDenominationMarriage
+  details   Json
+
+  profile UserProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  @@map("religious_details")
+}
+
+model EducationCareer {
+  id              String         @id @default(uuid())
+  profileId       String         @unique @map("profile_id")
+  educationLevel  EducationLevel @map("education_level")
+  institutionName String?        @map("institution_name")
+  subjectField    String?        @map("subject_field")
+  profession      String?
+  monthlyIncomeRange String?     @map("monthly_income_range")
+
+  profile UserProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  @@map("education_careers")
+}
+
+model FamilyBackground {
+  id                  String                @id @default(uuid())
+  profileId           String                @unique @map("profile_id")
+  fatherName          String                @map("father_name")
+  fatherOccupation    String?               @map("father_occupation")
+  motherName          String                @map("mother_name")
+  motherOccupation    String?               @map("mother_occupation")
+  brothersCount       Int                   @default(0) @map("brothers_count")
+  brothersMarried     Int                   @default(0) @map("brothers_married")
+  sistersCount        Int                   @default(0) @map("sisters_count")
+  sistersMarried      Int                   @default(0) @map("sisters_married")
+  familyType          FamilyType            @map("family_type")
+  financialStatus     FamilyFinancialStatus @map("financial_status")
+
+  profile UserProfile  @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  @@map("family_backgrounds")
+}
+
+model FamilyMember {
+  id           String         @id @default(uuid())
+  profileId    String         @map("profile_id")
+  side         FamilySide
+  relation     FamilyRelation
+  name         String
+  isLiving     Boolean?       @map("is_living")
+  occupation   String?
+  locationCity String?        @map("location_city")
+  locationCountry String?     @map("location_country")
+
+  profile UserProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  @@index([profileId])
+  @@map("family_members")
+}
+
+model PartnerPreference {
+  id                     String   @id @default(uuid())
+  profileId              String   @unique @map("profile_id")
+  minAge                 Int?     @map("min_age")
+  maxAge                 Int?     @map("max_age")
+  minHeightFeet          Int?     @map("min_height_feet")
+  maxHeightFeet          Int?     @map("max_height_feet")
+  preferredEducationLevels Json?  @map("preferred_education_levels") // array of EducationLevel
+  preferredDistricts     Json?    @map("preferred_districts")          // array of district names
+  religiousPreference    String?  @map("religious_preference")
+  professionPreference   String?  @map("profession_preference")
+  openToPreviouslyMarried String? @default("NO") @map("open_to_previously_married") // YES | NO | MAYBE
+  openToWithChildren     String?  @default("NO") @map("open_to_with_children")      // YES | NO | MAYBE
+
+  profile UserProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  @@map("partner_preferences")
+}
+
+model UserPhoto {
+  id           String          @id @default(uuid())
+  profileId    String          @map("profile_id")
+  photoUrl     String          @map("photo_url")
+  isPrimary    Boolean         @default(false) @map("is_primary")
+  visibility   PhotoVisibility @default(PUBLIC)
+  displayOrder Int             @default(0) @map("display_order")
+  createdAt    DateTime        @default(now()) @map("created_at")
+
+  profile UserProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  @@index([profileId])
+  @@map("user_photos")
+}
+
+model GuardianInfo {
+  id               String  @id @default(uuid())
+  profileId        String  @unique @map("profile_id")
+  guardianName     String  @map("guardian_name")
+  relationship     String
+  phone            String
+  isPrimaryContact Boolean @default(false) @map("is_primary_contact")
+
+  profile UserProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  @@map("guardian_infos")
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Agent & Commission
+// ─────────────────────────────────────────────────────────────────────────────
+
+model Agent {
+  id               String  @id @default(uuid())
+  userId           String  @unique @map("user_id")
+  name             String?
+  referralCode     String  @unique @map("referral_code")
+  assignedDivision String? @map("assigned_division")
+  commissionRate   Decimal @default(20.00) @map("commission_rate") @db.Decimal(5, 2)
+  payoutInfo       Json?   @map("payout_info") // encrypted bKash/bank info
+  isActive         Boolean @default(true) @map("is_active")
+  createdBy        String  @map("created_by") // super admin user id
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
+
+  user        User         @relation("AgentUser", fields: [userId], references: [id], onDelete: Cascade)
+  referrals   User[]       @relation("AgentReferrals")
+  commissions AgentCommission[]
+  payouts     AgentPayout[]
+
+  @@map("agents")
+}
+
+model AgentCommission {
+  id             String           @id @default(uuid())
+  agentId        String           @map("agent_id")
+  paymentId      String           @map("payment_id")
+  referredUserId String           @map("referred_user_id")
+  amountBdt      Decimal          @map("amount_bdt") @db.Decimal(10, 2)
+  ratePercentage Decimal          @map("rate_percentage") @db.Decimal(5, 2)
+  status         CommissionStatus @default(PENDING)
+  createdAt      DateTime         @default(now()) @map("created_at")
+
+  agent   Agent   @relation(fields: [agentId], references: [id])
+  payment Payment @relation(fields: [paymentId], references: [id])
+
+  @@index([agentId])
+  @@map("agent_commissions")
+}
+
+model AgentPayout {
+  id                 String       @id @default(uuid())
+  agentId            String       @map("agent_id")
+  requestedAmount    Decimal      @map("requested_amount") @db.Decimal(10, 2)
+  status             PayoutStatus @default(PENDING)
+  payoutMethod       PayoutMethod @map("payout_method")
+  payoutAccount      String?      @map("payout_account") // encrypted
+  transactionRef     String?      @map("transaction_ref")
+  adminNote          String?      @map("admin_note")
+  processedBy        String?      @map("processed_by")
+  requestedAt        DateTime     @default(now()) @map("requested_at")
+  processedAt        DateTime?    @map("processed_at")
+
+  agent Agent @relation(fields: [agentId], references: [id])
+
+  @@index([agentId])
+  @@map("agent_payouts")
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Subscriptions & Payments
+// ─────────────────────────────────────────────────────────────────────────────
+
+model SubscriptionPlan {
+  id              String               @id @default(uuid())
+  name            SubscriptionPlanName @unique
+  durationMonths  Int                  @map("duration_months")
+  priceBdt        Decimal              @map("price_bdt") @db.Decimal(10, 2)
+  features        Json                 // { dailyInterests, messaging, aiMatches, whoViewedMe, ... }
+  isActive        Boolean              @default(true) @map("is_active")
+  sortOrder       Int                  @default(0) @map("sort_order")
+  createdAt       DateTime             @default(now()) @map("created_at")
+  updatedAt       DateTime             @updatedAt @map("updated_at")
+
+  subscriptions Subscription[]
+  payments      Payment[]
+
+  @@map("subscription_plans")
+}
+
+model Subscription {
+  id          String   @id @default(uuid())
+  userId      String   @map("user_id")
+  planId      String   @map("plan_id")
+  startedAt   DateTime @default(now()) @map("started_at")
+  expiresAt   DateTime @map("expires_at")
+  isActive    Boolean  @default(true) @map("is_active")
+  paymentId   String?  @map("payment_id")
+  grantedBy   String?  @map("granted_by") // admin user_id if manually granted
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  user    User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  plan    SubscriptionPlan @relation(fields: [planId], references: [id])
+
+  @@index([userId])
+  @@index([isActive])
+  @@map("subscriptions")
+}
+
+model Payment {
+  id              String        @id @default(uuid())
+  userId          String        @map("user_id")
+  planId          String        @map("plan_id")
+  amountBdt       Decimal       @map("amount_bdt") @db.Decimal(10, 2)
+  paymentMethod   PaymentMethod @map("payment_method")
+  gatewayTransactionId String?  @map("gateway_transaction_id")
+  gateway         String?       // sslcommerz | shurjopay
+  status          PaymentStatus @default(PENDING)
+  agentId         String?       @map("agent_id") // for commission calculation
+  metadata        Json?         // gateway-specific response data
+  createdAt       DateTime      @default(now()) @map("created_at")
+  updatedAt       DateTime      @updatedAt @map("updated_at")
+
+  user       User             @relation(fields: [userId], references: [id])
+  plan       SubscriptionPlan @relation(fields: [planId], references: [id])
+  commissions AgentCommission[]
+
+  @@index([userId])
+  @@index([status])
+  @@map("payments")
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Connections & Messaging
+// ─────────────────────────────────────────────────────────────────────────────
+
+model Interest {
+  id          String         @id @default(uuid())
+  senderId    String         @map("sender_id")
+  receiverId  String         @map("receiver_id")
+  status      InterestStatus @default(PENDING)
+  sentAt      DateTime       @default(now()) @map("sent_at")
+  respondedAt DateTime?      @map("responded_at")
+  expiresAt   DateTime?      @map("expires_at")
+
+  sender   User @relation("InterestSender", fields: [senderId], references: [id], onDelete: Cascade)
+  receiver User @relation("InterestReceiver", fields: [receiverId], references: [id], onDelete: Cascade)
+
+  @@unique([senderId, receiverId])
+  @@index([receiverId])
+  @@index([status])
+  @@map("interests")
+}
+
+model Connection {
+  id          String   @id @default(uuid())
+  user1Id     String   @map("user1_id")
+  user2Id     String   @map("user2_id")
+  connectedAt DateTime @default(now()) @map("connected_at")
+
+  user1    User      @relation("ConnUser1", fields: [user1Id], references: [id], onDelete: Cascade)
+  user2    User      @relation("ConnUser2", fields: [user2Id], references: [id], onDelete: Cascade)
+  messages Message[]
+
+  @@unique([user1Id, user2Id])
+  @@map("connections")
+}
+
+model Message {
+  id           String   @id @default(uuid())
+  connectionId String   @map("connection_id")
+  senderId     String   @map("sender_id")
+  content      String   // stored encrypted
+  isRead       Boolean  @default(false) @map("is_read")
+  readAt       DateTime? @map("read_at")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  connection Connection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  sender     User       @relation(fields: [senderId], references: [id])
+
+  @@index([connectionId])
+  @@index([createdAt])
+  @@map("messages")
+}
+
+model Shortlist {
+  id              String   @id @default(uuid())
+  userId          String   @map("user_id")
+  bookmarkedUserId String  @map("bookmarked_user_id")
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  user           User @relation("ShortlistOwner", fields: [userId], references: [id], onDelete: Cascade)
+  bookmarkedUser User @relation("ShortlistTarget", fields: [bookmarkedUserId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, bookmarkedUserId])
+  @@map("shortlists")
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Notifications
+// ─────────────────────────────────────────────────────────────────────────────
+
+model Notification {
+  id        String           @id @default(uuid())
+  userId    String           @map("user_id")
+  type      NotificationType
+  title     String
+  body      String
+  isRead    Boolean          @default(false) @map("is_read")
+  data      Json?            // related entity IDs, deep-link info
+  createdAt DateTime         @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isRead])
+  @@index([createdAt])
+  @@map("notifications")
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Verification
+// ─────────────────────────────────────────────────────────────────────────────
+
+model NidVerification {
+  id              String    @id @default(uuid())
+  userId          String    @unique @map("user_id")
+  nidFrontUrl     String    @map("nid_front_url") // private S3 key
+  nidBackUrl      String    @map("nid_back_url")
+  selfieUrl       String    @map("selfie_url")
+  status          NidStatus @default(PENDING)
+  rejectionReason String?   @map("rejection_reason")
+  reviewedBy      String?   @map("reviewed_by")
+  reviewedAt      DateTime? @map("reviewed_at")
+  submittedAt     DateTime  @default(now()) @map("submitted_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([status])
+  @@map("nid_verifications")
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Success Stories
+// ─────────────────────────────────────────────────────────────────────────────
+
+model SuccessStory {
+  id          String      @id @default(uuid())
+  user1Id     String      @map("user1_id")
+  user2Id     String?     @map("user2_id")
+  storyText   String      @map("story_text") @db.Text
+  photoUrl    String?     @map("photo_url")
+  status      StoryStatus @default(PENDING)
+  rejectionNote String?   @map("rejection_note")
+  reviewedBy  String?     @map("reviewed_by")
+  publishedAt DateTime?   @map("published_at")
+  createdAt   DateTime    @default(now()) @map("created_at")
+
+  user1 User  @relation("StoryUser1", fields: [user1Id], references: [id])
+  user2 User? @relation("StoryUser2", fields: [user2Id], references: [id])
+
+  @@index([status])
+  @@map("success_stories")
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Safety & Moderation
+// ─────────────────────────────────────────────────────────────────────────────
+
+model Report {
+  id             String       @id @default(uuid())
+  reporterId     String       @map("reporter_id")
+  reportedUserId String       @map("reported_user_id")
+  reason         ReportReason
+  description    String?      @db.Text
+  evidenceUrl    String?      @map("evidence_url")
+  status         ReportStatus @default(PENDING)
+  adminAction    AdminAction  @default(NONE) @map("admin_action")
+  reviewedBy     String?      @map("reviewed_by")
+  reviewedAt     DateTime?    @map("reviewed_at")
+  createdAt      DateTime     @default(now()) @map("created_at")
+
+  reporter     User @relation("ReportFiler", fields: [reporterId], references: [id])
+  reportedUser User @relation("ReportTarget", fields: [reportedUserId], references: [id])
+
+  @@index([reportedUserId])
+  @@index([status])
+  @@map("reports")
+}
+
+model Block {
+  id        String   @id @default(uuid())
+  blockerId String   @map("blocker_id")
+  blockedId String   @map("blocked_id")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  blocker User @relation("Blocker", fields: [blockerId], references: [id], onDelete: Cascade)
+  blocked User @relation("Blocked", fields: [blockedId], references: [id], onDelete: Cascade)
+
+  @@unique([blockerId, blockedId])
+  @@map("blocks")
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Discovery & Search
+// ─────────────────────────────────────────────────────────────────────────────
+
+model ProfileView {
+  id       String   @id @default(uuid())
+  viewerId String   @map("viewer_id")
+  viewedId String   @map("viewed_id")
+  viewedAt DateTime @default(now()) @map("viewed_at")
+
+  viewer User @relation("Viewer", fields: [viewerId], references: [id], onDelete: Cascade)
+  viewed User @relation("Viewed", fields: [viewedId], references: [id], onDelete: Cascade)
+
+  @@index([viewedId])
+  @@index([viewedAt])
+  @@map("profile_views")
+}
+
+model SavedSearch {
+  id        String   @id @default(uuid())
+  userId    String   @map("user_id")
+  name      String
+  criteria  Json     // search filter fields
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("saved_searches")
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Location (Bangladesh Administrative)
+// ─────────────────────────────────────────────────────────────────────────────
+
+model Location {
+  id         Int          @id @default(autoincrement())
+  type       LocationType
+  nameBn     String       @map("name_bn")
+  nameEn     String       @map("name_en")
+  parentId   Int?         @map("parent_id")
+  sortOrder  Int          @default(0) @map("sort_order")
+
+  parent   Location?  @relation("LocationParent", fields: [parentId], references: [id])
+  children Location[] @relation("LocationParent")
+
+  @@index([type])
+  @@index([parentId])
+  @@map("locations")
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Platform Settings & Content
+// ─────────────────────────────────────────────────────────────────────────────
+
+model PlatformSetting {
+  id          String   @id @default(uuid())
+  key         String   @unique
+  value       String   @db.Text
+  valueType   String   @default("STRING") @map("value_type") // STRING | NUMBER | BOOLEAN | JSON
+  description String?
+  updatedBy   String?  @map("updated_by")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  @@map("platform_settings")
+}
+
+model Banner {
+  id            String    @id @default(uuid())
+  title         String
+  imageUrl      String    @map("image_url")
+  linkUrl       String?   @map("link_url")
+  position      Int       @default(0)
+  isActive      Boolean   @default(true) @map("is_active")
+  scheduledFrom DateTime? @map("scheduled_from")
+  scheduledTo   DateTime? @map("scheduled_to")
+  createdBy     String    @map("created_by")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+
+  @@map("banners")
+}
+
+model Announcement {
+  id               String   @id @default(uuid())
+  title            String
+  body             String   @db.Text
+  targetAudience   String   @default("ALL") @map("target_audience") // ALL | PREMIUM | FREE | AGENTS
+  isActive         Boolean  @default(true) @map("is_active")
+  createdBy        String   @map("created_by")
+  createdAt        DateTime @default(now()) @map("created_at")
+  expiresAt        DateTime? @map("expires_at")
+
+  @@map("announcements")
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Audit
+// ─────────────────────────────────────────────────────────────────────────────
+
+model AuditLog {
+  id         String   @id @default(uuid())
+  adminId    String   @map("admin_id")
+  action     String
+  entityType String   @map("entity_type")
+  entityId   String   @map("entity_id")
+  oldData    Json?    @map("old_data")
+  newData    Json?    @map("new_data")
+  ipAddress  String?  @map("ip_address")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  admin User @relation("AuditAdmin", fields: [adminId], references: [id])
+
+  @@index([adminId])
+  @@index([entityType, entityId])
+  @@index([createdAt])
+  @@map("audit_logs")
+}
